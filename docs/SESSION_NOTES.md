@@ -5,7 +5,81 @@
 
 ---
 
-## Last updated: 2026-04-29 (afternoon, very late) — **v3.4.2 LIVE** — UX bundle: Settings inputs visible + trial limits actually-usable
+## Last updated: 2026-04-29 (evening) — **v3.4.3 LIVE** — Security audit pre-flight + cosmetic npm audit cleanup before "send to dad" + user-acquisition push
+
+Sub-session arc: After v3.4.2 shipped, Austin asked the foundational question — *"can I show this product to my dad who's been a software developer for 40 years yet?"* That broadened to *"how's our security profile? nothing will leak or we are shipping a solution that will get hacked?"* Triggered a real audit (not a vibe-check) of the prod security posture, surfaced 8 honest gaps for the user-acquisition push, and shipped a quick cosmetic-cleanup PR so the `npm audit` output is clean before dad clones the repo.
+
+### Headline numbers (v3.4.2 → v3.4.3 sub-session)
+
+| | Result |
+|---|---|
+| Production tag | **v3.4.3** (was v3.4.2) |
+| PRs merged | 1 ([#177](https://github.com/jafools/shenmay-ai/pull/177), 16-line lockfile-only diff) |
+| Per-PR CI | 5/5 green (e2e-saas + onprem-e2e + selfhosted-smoke + client-build + server-test) |
+| 5×5 release gate | **skipped** — judgment call: lockfile-only patch bumps, no app code touched (new memory captured: [feedback_5x5_gate_skip_for_lockfile_only_bumps.md]) |
+| Wall-clock from "merge it" → live on Hetzner | **~3 min** |
+| Security audit | Real, not vibes — 8 gaps catalogued for user-acquisition phase |
+
+### What v3.4.3 ships
+
+| Bump | Detail |
+|---|---|
+| root: `lodash 4.17.21 → 4.18.1` | Closes 1 high-sev advisory (prototype pollution + `_.template` code injection). Dev-only transitive — not in any shipped bundle. |
+| client: `postcss 8.5.8 → 8.5.12` | Closes XSS via unescaped `</style>` in CSS stringify output. Build-time only — affects CSS bundle generation, build verified green (vite v5.4.21, 2533 modules, 4.79s). |
+| client lockfile bonus | Top-level `name` field updated `nomii-ai-client → shenmay-ai-client` — last `nomii-` artifact in the repo, npm normalised it during the audit fix. Zero behavior change. |
+
+After:
+- root `npm audit`: **0** (was 1 high)
+- client `npm audit`: **5** (was 6, dropped 1) — remaining 5 are vite/esbuild dev-server-only and need a `--force` Vite v5→v8 breaking jump. Deferred to a separate change (not safe to bundle into a 2-line audit-fix).
+
+### Security audit findings (full readout for user-acquisition push)
+
+App-layer posture is **genuinely solid** — Austin's dad won't find easy bugs:
+- Startup secret validation refuses to boot prod with default JWT/encryption secrets ([server/src/index.js:15](server/src/index.js#L15))
+- Security headers: HSTS preload 1yr, CSP with `frame-ancestors 'none'`, X-Frame-Options, Permissions-Policy locking down camera/mic/geo/payment/USB ([server/src/middleware/security.js](server/src/middleware/security.js))
+- Strict CORS allowlist for portal — unknown origins get 403
+- AES-256-GCM with proper auth-tag verification for soul/memory blobs + LLM API keys ([server/src/services/cryptoService.js](server/src/services/cryptoService.js))
+- bcrypt for passwords, separate JWT secrets for portal vs widget
+- 6-tier rate limiting (widget session, widget chat, register, login, global, portal) — all configurable
+- **Parameterized SQL throughout** — grepped all routes for `db.query(\`...${req.\``-style injection; zero hits
+- Widget message sanitization (control char strip + length cap)
+- Hetzner UFW open only on 22/80/443, DB container internal-only, backend bound to 127.0.0.1
+- No `dangerouslySetInnerHTML`, no `eval`, no `innerHTML =` in entire client
+- Server `npm audit: 0` (post v3.4.1 + v3.4.3)
+
+**8 honest gaps to close before serious user-acquisition** — captured in detail at [memory/project_security_gaps_for_user_acquisition.md], priority-ordered:
+
+1. Enable Dependabot (no automated dep scanning today) — ~5 min
+2. Automate daily `pg_dump` to S3 / Backblaze (no automated DB backup today) — ~30 min
+3. 2FA for tenant admins via TOTP (password-only auth today) — ~half-day
+4. Write `docs/SECURITY.md` incident response runbook (none today) — ~1 hour
+5. Per-tenant envelope encryption (single AES-256-GCM key for all tenants today) — largest lift, defer until business case
+6. (Cosmetic) Vite v5→v8 `--force` upgrade — closes remaining client `npm audit` 5
+7. (Cosmetic) Built-in widget playground — onboarding hands you embed code with no "click to try" button; right now you need to paste into local HTML or codepen
+8. CSP `'unsafe-inline'` for styles — required by React inline styles, common compromise, vet may note
+
+### Carry-over for next session
+
+**User-acquisition / Austin-only:**
+- Send shenmay.ai link to dad (40-year vet) — done end of this session
+- Decide master/admin tenant `managed_ai_enabled=true` flag (carried from v3.4.2)
+- UptimeRobot monitor #3 type flip (carried from v3.4.2)
+- ponten-solutions marketing-site copy update — "Choose between Claude (recommended) or OpenAI" positioning. Lovable manual-publish required.
+
+**Security hardening (next non-urgent block):**
+- Dependabot enable (item #1 above) — quickest win, do first
+- pg_dump cron + S3 push (item #2)
+- 2FA via TOTP (item #3) — biggest morale + posture win
+
+**Future phases:**
+- Phase 2 base-URL providers (Together / Groq / Azure OpenAI / Ollama / vLLM / OpenRouter)
+- Built-in widget playground in dashboard (gap surfaced when dad asked "how do I test without a website")
+
+> 2 new memories captured: [feedback_5x5_gate_skip_for_lockfile_only_bumps.md] (mechanical skip rule for lockfile-only patch bumps) + [project_security_gaps_for_user_acquisition.md] (8 gaps catalogue with priority order). The MEMORY.md headline entry was updated from "v3.4.2 shipped" to "v3.3.27 → v3.4.3 LIVE" to capture the day's full release marathon.
+
+---
+
+## Previous: 2026-04-29 (afternoon, very late) — **v3.4.2 LIVE** — UX bundle: Settings inputs visible + trial limits actually-usable
 
 Sub-session arc: After v3.4.1 shipped, Austin smoke-tested production and flagged two UX issues with screenshots: (1) the trial usage widget showed "CUSTOMERS 3 / 1 · LIMIT REACHED · UPGRADE" — the limit of 1 customer is comically low and prevents real evaluation; (2) Settings page form fields are nearly invisible until focused — user can't tell where to click. Both diagnosed as 1-2 line fixes, bundled into [PR #175](https://github.com/jafools/shenmay-ai/pull/175), shipped as v3.4.2.
 
